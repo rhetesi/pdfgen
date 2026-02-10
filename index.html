@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="hu">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PDF Generátor - Hibakereső mód</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    
+    <style>
+        body { font-family: sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; background: #f0f2f5; margin: 0; padding: 20px; }
+        .card { background: white; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); text-align: center; width: 100%; max-width: 400px; }
+        #status { margin-bottom: 20px; padding: 15px; border-radius: 6px; font-size: 13px; word-break: break-all; border: 1px solid #ccc; }
+        .info { background: #e7f3ff; color: #004085; }
+        .error { background: #f8d7da; color: #721c24; border-color: #f5c6cb; }
+        .success { background: #d4edda; color: #155724; border-color: #c3e6cb; }
+        button { width: 100%; padding: 15px; border: none; border-radius: 6px; background: #28a745; color: white; font-weight: bold; cursor: pointer; font-size: 16px; }
+        button:disabled { background: #6c757d; cursor: not-allowed; }
+        #hidden-qr { display: none; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>PDF Generátor</h2>
+    <div id="status" class="info">Várakozás az indításra...</div>
+    <button id="downloadBtn">PDF LETÖLTÉSE</button>
+</div>
+
+<div id="hidden-qr"></div>
+
+<script>
+    const statusEl = document.getElementById('status');
+    const downloadBtn = document.getElementById('downloadBtn');
+
+    // Hibaüzenet megjelenítése a felhasználónak
+    function logError(msg) {
+        statusEl.innerHTML = "<strong>HIBA:</strong> " + msg;
+        statusEl.className = "error";
+        console.error(msg);
+    }
+
+    function logSuccess(msg) {
+        statusEl.textContent = msg;
+        statusEl.className = "success";
+    }
+
+    // 1. MongoDB stílusú ID (24 hex -> Base64)
+    function generateBase64ID() {
+        try {
+            const timestamp = Math.floor(Date.now() / 1000).toString(16).padStart(8, '0');
+            const random = Array.from({length: 16}, () => Math.floor(Math.random() * 16).toString(16)).join('');
+            const hex = timestamp + random; 
+            
+            // Hex -> Base64
+            const bytes = hex.match(/.{1,2}/g).map(h => parseInt(h, 16));
+            return btoa(String.fromCharCode.apply(null, bytes));
+        } catch (e) {
+            throw new Error("ID generálási hiba: " + e.message);
+        }
+    }
+
+    // 2. PDF Generálás és mentés
+    downloadBtn.addEventListener('click', async () => {
+        downloadBtn.disabled = true;
+        statusEl.textContent = "Folyamatban...";
+        
+        try {
+            // Ellenőrizzük a könyvtárakat
+            if (typeof window.jspdf === 'undefined') throw new Error("A jsPDF könyvtár nem töltődött be!");
+            if (typeof QRCode === 'undefined') throw new Error("A QRCode könyvtár nem töltődött be!");
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+            const b64Id = generateBase64ID();
+            const now = new Date().toLocaleString('hu-HU');
+
+            // QR Kód generálása (közvetlenül láthatatlan div-be)
+            const qrDiv = document.getElementById('hidden-qr');
+            qrDiv.innerHTML = "";
+            const qrcode = new QRCode(qrDiv, {
+                text: b64Id,
+                width: 256,
+                height: 256
+            });
+
+            // Kis várakozás, hogy a QR kód biztosan elkészüljön (100ms)
+            setTimeout(() => {
+                try {
+                    const img = qrDiv.querySelector('img');
+                    if (!img || !img.src) throw new Error("A QR kód kép nem jött létre.");
+
+                    // PDF összeállítása
+                    doc.setFont("helvetica", "bold");
+                    doc.setFontSize(22);
+                    doc.text("Hello World", 20, 30);
+                    
+                    doc.setFontSize(18);
+                    // Megjegyzés: A Helvetica alapból nem tudja az ű/ő-t, de a teszthez jó
+                    doc.text("Arvizturo tukorfurogep", 20, 45); 
+                    
+                    doc.setFont("helvetica", "normal");
+                    doc.setFontSize(10);
+                    doc.text("Időpont: " + now, 20, 60);
+                    doc.text("ID (Base64): " + b64Id, 20, 70);
+
+                    // Kép hozzáadása
+                    doc.addImage(img.src, 'PNG', 20, 80, 50, 50);
+
+                    // Mentés
+                    doc.save("teszt_dokumentum.pdf");
+                    
+                    logSuccess("A PDF elkészült és a letöltés elindult!");
+                } catch (e) {
+                    logError(e.message);
+                } finally {
+                    downloadBtn.disabled = false;
+                }
+            }, 200);
+
+        } catch (e) {
+            logError(e.message);
+            downloadBtn.disabled = false;
+        }
+    });
+</script>
+
+</body>
+</html>
